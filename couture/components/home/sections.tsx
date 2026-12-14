@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cx, photoOf } from "@/lib/format";
 import type { Collection, Home, Look } from "@/lib/types";
 import { Photo } from "../ui/Photo";
+import { WeaveBand } from "../ui/WeaveBand";
 
 /* ---------- signature collections: a hung exhibition, every frame a different size ---------- */
 const HANG = [
@@ -13,7 +14,9 @@ const HANG = [
   "md:col-span-5 md:col-start-8 md:mt-[12vw] aspect-[3/4]"
 ];
 /* these three also walk the runway, so here they are shown as cloth: a close crop of the same photograph */
-const CROP: Record<number, string> = { 2: "origin-[52%_62%] !scale-[1.9]", 3: "origin-[62%_70%] !scale-[1.8]", 4: "origin-[60%_72%] !scale-[1.8]" };
+const CROP: Record<number, string> = { 2: "origin-[52%_62%] !scale-[1.9] group-hover:!scale-100", 3: "origin-[62%_70%] !scale-[1.8] group-hover:!scale-100", 4: "origin-[60%_72%] !scale-[1.8] group-hover:!scale-100" };
+/* on hover the camera moves: whole pictures go in to the cloth, close crops step back to the woman wearing it */
+const INTO = "origin-[55%_70%] group-hover:!scale-[1.4]";
 export function Collections({ items }: { items: Collection[] }) {
   return (
     <section className="sec" aria-labelledby="collections">
@@ -27,9 +30,11 @@ export function Collections({ items }: { items: Collection[] }) {
             const [, span, ratio] = HANG[i].match(/^(.*?)((?:md:)?aspect-.*)$/)!;
             return (
               <Link key={c.slug} href={`/collections/${c.slug}`} className={cx("group block", span)}>
-                <div data-rv="img"><Photo src={c.image} alt="" focus="50% 28%" sizes="(min-width:768px) 70vw, 120vw" className={ratio} imgClass={CROP[i]} /></div>
-                <h3 className="h2 mt-5">{c.title}</h3>
+                <div data-rv="img"><Photo src={c.image} alt="" focus="50% 28%" sizes="(min-width:768px) 70vw, 120vw" className={ratio} imgClass={CROP[i] ?? INTO} /></div>
+                <WeaveBand slug={c.slug} className="mt-4 text-gold-ink" />
+                <h3 className="h2 mt-4">{c.title}</h3>
                 <p className="mt-2 max-w-[46ch] text-soft">{c.description}</p>
+                <p className="lnk mt-2">{c.count ? `Shop ${c.count} ${c.count === 1 ? "saree" : "sarees"}` : "View collection"}</p>
               </Link>
             );
           })}

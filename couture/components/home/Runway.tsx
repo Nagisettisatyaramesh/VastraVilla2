@@ -3,7 +3,8 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { cx, photoOf } from "@/lib/format";
+import { cx, inr, photoOf } from "@/lib/format";
+import type { Product } from "@/lib/types";
 import { Photo } from "../ui/Photo";
 
 /* widths and offsets vary so the line-up has the rhythm of a show, not a carousel */
@@ -16,9 +17,11 @@ const LOOKS = [
   { id: "1610189026205-27510cfc52f8", alt: "Three models in plum Paithani sarees with peacock blouses", size: "w-[78vw] md:w-[33vw] aspect-[4/5]", at: "md:self-start" }
 ];
 
+const split = (s: string) => { const a = s.split(" "); return [a.filter((x) => !x.includes("aspect")).join(" "), a.filter((x) => x.includes("aspect")).join(" ")]; };
+
 /** Desktop: vertical scroll walks the line-up sideways. Touch: a native horizontal swipe. */
-export function Runway() {
-  const box = useRef<HTMLElement>(null), track = useRef<HTMLDivElement>(null);
+export function Runway({ sarees }: { sarees: Product[] }) {
+  const box = useRef<HTMLElement>(null), track = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
     const mm = gsap.matchMedia();
@@ -27,7 +30,7 @@ export function Runway() {
       const size = () => (box.current!.style.height = `${dist() + innerHeight}px`);
       size();
       ScrollTrigger.addEventListener("refreshInit", size);
-      const walk = gsap.to(t, { x: () => -dist(), ease: "none", scrollTrigger: { trigger: box.current, start: "top top", end: "bottom bottom", scrub: 0.6, invalidateOnRefresh: true } });
+      const walk = gsap.to(t, { x: () => -dist(), ease: "none", scrollTrigger: { trigger: box.current, start: "top top", end: "bottom bottom", scrub: 0.6, invalidateOnRefresh: true, onUpdate: (s) => line.current && (line.current.style.transform = `scaleX(${s.progress})`) } });
       gsap.utils.toArray<HTMLElement>("img", t).forEach((img) =>
         gsap.fromTo(img, { xPercent: -5, scale: 1.12 }, { xPercent: 5, scale: 1.12, ease: "none", scrollTrigger: { trigger: img.parentElement, containerAnimation: walk, start: "left right", end: "right left", scrub: true } })
       );
@@ -47,12 +50,27 @@ export function Runway() {
             <h2 id="runway" className="display">The couture runway</h2>
             <p className="lead mt-6 max-w-[32ch] text-ivory/85">Six looks, one red room. Nothing on stage but the cloth and the woman wearing it.</p>
           </div>
-          {LOOKS.map((l) => <Photo key={l.id} src={photoOf(l.id)} alt={l.alt} focus={l.focus ?? "50% 25%"} sizes="(min-width:768px) 50vw, 80vw" className={cx("shrink-0 snap-center bg-wine! max-h-[78vh]", l.size, l.at)} imgClass="saturate-[0.82] brightness-[0.9]" />)}
+          {LOOKS.map((l) => {
+            // the caption names the saree only when this very photograph belongs to one in the catalogue
+            const p = sarees.find((s) => s.photos.some((x) => x.url.includes(l.id))), [w, ratio] = split(l.size);
+            const look = <Photo src={photoOf(l.id)} alt={l.alt} focus={l.focus ?? "50% 25%"} sizes="(min-width:768px) 50vw, 80vw" className={cx("max-h-[68vh] w-full bg-wine!", ratio)} imgClass="saturate-[0.82] brightness-[0.9] transition-[filter] duration-700 group-hover:brightness-100 group-hover:saturate-100" />;
+            return (
+              <figure key={l.id} className={cx("shrink-0 snap-center", w, l.at)}>
+                {p ? (
+                  <Link href={`/saree/${p.slug}`} className="group block">
+                    {look}
+                    <figcaption className="mt-4 flex flex-wrap items-baseline justify-between gap-x-6"><span className="h3">{p.name}</span><span className="text-ivory/80 num">{p.stock < 1 ? "Sold out" : inr(p.price)}</span><span className="small w-full text-ivory/75">{[p.weave, p.fabric].filter(Boolean).join(", ")}</span></figcaption>
+                  </Link>
+                ) : look}
+              </figure>
+            );
+          })}
           <div className="flex w-[70vw] shrink-0 snap-start flex-col items-start justify-center md:w-[26vw] md:self-center">
             <p className="h2">The season, complete.</p>
             <Link href="/shop?sort=new" className="btn btn-ivory mt-7">See new arrivals</Link>
           </div>
         </div>
+        <div className="absolute inset-x-[var(--gut)] bottom-6 hidden h-px bg-ivory/20 md:motion-safe:block [@media(hover:none)]:hidden!" aria-hidden><div ref={line} className="h-full origin-left scale-x-0 bg-gold" style={{ transform: "scaleX(0)", scale: "1" }} /></div>
       </div>
     </section>
   );

@@ -6,7 +6,7 @@ import { Collections, LookbookTeaser, Reviews, Story, Weaving } from "@/componen
 import { SixYards } from "@/components/home/SixYards";
 import { RecentlyViewed } from "@/components/product";
 import { Studio } from "@/components/Studio";
-import { getHome, getSite } from "@/lib/api";
+import { getHome, getListing, getSite } from "@/lib/api";
 
 const TAGLINE = "Woven in Tradition. Designed for Tomorrow.";
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,15 +15,15 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Page() {
-  const [home, site] = await Promise.all([getHome(), getSite()]);
+  const [home, site, all] = await Promise.all([getHome(), getSite(), getListing("per=48")]);
   return (
     <>
       <Hero hero={site.content.hero ?? {}} tagline={TAGLINE} />
       <SixYards />
       <Collections items={home.collections} />
-      <Runway />
+      <Runway sarees={all?.items ?? []} />
       <Rails rails={home.rails} />
-      {home.studio && <Studio product={home.studio} others={home.rails.wedding} />}
+      <Studio bench={home.bench} />
       <Weaving />
       <Occasions />
       <LookbookTeaser looks={home.lookbook} />

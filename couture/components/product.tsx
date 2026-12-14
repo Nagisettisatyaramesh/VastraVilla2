@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { call } from "@/lib/client";
 import { cx, inr, off } from "@/lib/format";
 import { useLines, useShop } from "@/lib/shop";
 import type { Product } from "@/lib/types";
 import { Dialog } from "./ui/Dialog";
-import { CloseIcon, HeartIcon } from "./ui/icons";
+import { CheckIcon, CloseIcon, HeartIcon } from "./ui/icons";
 import { Photo } from "./ui/Photo";
 
 export function Price({ p, className }: { p: Pick<Product, "price" | "mrp">; className?: string }) {
@@ -26,6 +27,49 @@ export function WishButton({ p, className }: { p: Pick<Product, "id" | "name">; 
   return (
     <button className={cx("grid size-11 place-items-center text-burgundy transition-transform duration-300 hover:scale-110", className)} aria-pressed={on} aria-label={on ? `Remove ${p.name} from wishlist` : `Save ${p.name} to wishlist`} onClick={() => toggleWish(p)}>
       <HeartIcon on={on} />
+    </button>
+  );
+}
+
+/**
+ * Adds to the bag after confirming the live stock, so the button can honestly say it is checking, that it
+ * worked, or why it did not. With `go` it continues straight to checkout (Buy now).
+ */
+export function AddButton({ p, qty = 1, go, className, label }: { p: Product; qty?: number; go?: boolean; className?: string; label?: string }) {
+  const shop = useShop(), router = useRouter(), [s, set] = useState<"" | "busy" | "done" | "sold">("");
+  const live = useRef(true), t = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      clearTimeout(t.current);
+    };
+  }, []);
+  const sold = p.stock < 1 || s === "sold", text = label ?? (go ? "Buy now" : "Add to bag");
+  const run = async () => {
+    if (s === "busy") return;
+    set("busy");
+    let next: typeof s = "";
+    try {
+      const [now] = await call<Product[]>("GET", `/shop/lines?ids=${p.id}`);
+      if (!now || now.stock < 1) {
+        next = "sold";
+        shop.say(`${p.name} has just sold out.`);
+      } else if (shop.add(now, qty, go)) {
+        next = "done";
+        if (go) router.push("/checkout");
+      }
+    } catch {
+      shop.say("We couldn't reach the boutique. Please try again.", { label: "Try again", run });
+    }
+    if (!live.current) return;
+    set(next);
+    if (next === "done") t.current = setTimeout(() => set(""), 1800);
+  };
+  return (
+    <button className={className} disabled={sold} aria-busy={s === "busy"} onClick={run}>
+      {sold ? "Sold out" : s === "busy" ? <span className="breathing">{go ? "One moment" : "Adding"}</span> : s === "done" && !go ? <span className="fade-in inline-flex items-center gap-2"><CheckIcon className="size-5" />Added</span> : text}
+      <span className="sr-only">, {p.name}</span>
     </button>
   );
 }
@@ -50,14 +94,18 @@ export function ProductCard({ p, sizes = "(min-width:1280px) 22vw, (min-width:76
         )}
         <div className="absolute inset-x-0 bottom-0 grid grid-cols-2 gap-px bg-cream/40 opacity-0 transition-opacity duration-400 group-focus-within:opacity-100 group-hover:opacity-100 max-md:hidden [@media(hover:none)]:hidden">
           <button className="min-h-12 bg-cream/95 hover:bg-white" onClick={() => shop.setQuick(p)} aria-label={`Quick view of ${p.name}`}>Quick view</button>
-          <button className="min-h-12 bg-burgundy text-cream hover:bg-wine disabled:bg-cream/95 disabled:text-soft" disabled={p.stock < 1} onClick={() => shop.add(p)} aria-label={`Add ${p.name} to bag`}>{p.stock < 1 ? "Sold out" : "Add to bag"}</button>
+          <AddButton p={p} className="min-h-12 bg-burgundy text-cream hover:bg-wine disabled:bg-cream/95 disabled:text-soft" />
         </div>
       </div>
       <div className="pt-4">
         <h3 className="text-[1.06rem] leading-snug"><Link href={`/saree/${p.slug}`} className="hover:text-rose-ink">{p.name}</Link></h3>
         <p className="small mt-0.5 text-soft">{[p.fabric, p.weave].filter(Boolean).join(", ")}</p>
         <Price p={p} className="mt-1.5 block" />
-        <button className="lnk small mt-1 md:hidden [@media(hover:none)]:md:inline-block" disabled={p.stock < 1} onClick={() => shop.add(p)}>{p.stock < 1 ? "Sold out" : "Add to bag"}<span className="sr-only">, {p.name}</span></button>
+        <p className={cx("small mt-0.5", p.stock > 0 && p.stock < 4 ? "text-rose-ink" : "text-soft")}>{stockNote(p)}</p>
+        <div className="mt-1 flex flex-wrap gap-x-5 md:hidden [@media(hover:none)]:md:flex">
+          {p.stock > 0 && <AddButton p={p} className="lnk small min-h-11" />}
+          <button className="lnk small min-h-11" onClick={() => shop.setQuick(p)}>Quick view<span className="sr-only"> of {p.name}</span></button>
+        </div>
       </div>
     </article>
   );
@@ -66,13 +114,13 @@ export function ProductCard({ p, sizes = "(min-width:1280px) 22vw, (min-width:76
 export const CardSkeletons = ({ n = 4 }: { n?: number }) => Array.from({ length: n }, (_, i) => <div key={i} aria-hidden><div className="skeleton aspect-[3/4]" /><div className="skeleton mt-4 h-5 w-3/4" /><div className="skeleton mt-2 h-4 w-1/3" /></div>);
 
 export function QuickView() {
-  const { quick: p, setQuick, add } = useShop(), router = useRouter();
+  const { quick: p, setQuick } = useShop(), router = useRouter();
   return (
     <Dialog open={Boolean(p)} onClose={() => setQuick(null)} label={p ? `Quick view of ${p.name}` : "Quick view"} className="fade-in m-auto w-[min(1040px,calc(100vw-32px))] max-w-none bg-cream">
       {p && (
         <div className="relative grid md:grid-cols-2">
           <button className="absolute top-2 right-2 z-10 grid size-11 place-items-center rounded-full bg-cream/85" onClick={() => setQuick(null)} aria-label="Close"><CloseIcon /></button>
-          <Photo src={p.photos[0]?.url} alt={p.name} focus={p.focus.split(" ")[0] + " 25%"} sizes="(min-width:768px) 520px, 92vw" className="aspect-[4/5] max-md:max-h-[46vh] max-md:w-full" />
+          <Frames key={p.id} p={p} />
           <div className="flex flex-col justify-center p-7 md:p-12">
             <h2 className="h2">{p.name}</h2>
             <Price p={p} className="mt-4 text-[1.2rem]" />
@@ -81,7 +129,7 @@ export function QuickView() {
             </dl>
             <p className="mt-5 text-rose-ink">{stockNote(p)}</p>
             <div className="mt-6 flex gap-3">
-              <button className="btn flex-1" disabled={p.stock < 1} onClick={() => add(p)}>{p.stock < 1 ? "Sold out" : "Add to bag"}</button>
+              <AddButton p={p} className="btn flex-1" />
               <WishButton p={p} className="size-[54px] shadow-[inset_0_0_0_1px_var(--color-line)]" />
             </div>
             <button className="lnk mt-4 self-start" onClick={() => { setQuick(null); router.push(`/saree/${p.slug}`); }}>View full details</button>
@@ -89,6 +137,17 @@ export function QuickView() {
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** The quick view's picture: step through the saree's own photographs when there are several. */
+function Frames({ p }: { p: Product }) {
+  const [i, set] = useState(0);
+  return (
+    <div className="relative">
+      <Photo key={i} src={p.photos[i]?.url} alt={p.photos[i]?.label ? `${p.name}, ${p.photos[i].label}` : p.name} focus={p.focus.split(" ")[0] + " 25%"} sizes="(min-width:768px) 520px, 92vw" className="fade-in aspect-[4/5] max-md:max-h-[46vh] max-md:w-full md:h-full" />
+      {p.photos.length > 1 && <div className="absolute inset-x-0 bottom-0 flex gap-1 p-3" role="group" aria-label="Photographs">{p.photos.map((_, k) => <button key={k} onClick={() => set(k)} aria-label={`Photograph ${k + 1}`} aria-pressed={k === i} className="flex h-11 flex-1 items-end"><i className={cx("block h-0.5 w-full", k === i ? "bg-cream" : "bg-cream/45")} /></button>)}</div>}
+    </div>
   );
 }
 

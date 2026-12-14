@@ -9,7 +9,7 @@ type Note = { text: string; action?: { label: string; run: () => void }; key: nu
 
 type Shop = {
   ready: boolean;
-  bag: Line[]; count: number; add: (p: Product, qty?: number) => boolean; setQty: (id: number, qty: number) => void; remove: (id: number) => void; clear: () => void;
+  bag: Line[]; count: number; add: (p: Product, qty?: number, quiet?: boolean) => boolean; setQty: (id: number, qty: number) => void; remove: (id: number) => void; clear: () => void;
   wish: number[]; toggleWish: (p: Pick<Product, "id" | "name">) => void;
   recent: number[]; seen: (id: number) => void;
   user: Customer | null; setUser: (c: Customer | null) => void; signOut: () => Promise<void>; refreshUser: () => Promise<Customer | null>;
@@ -118,15 +118,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     () => ({
       ready, bag, wish, recent, user, panel, open, quick, setQuick, note, say, setUser, refreshUser,
       count: bag.reduce((s, l) => s + l.qty, 0),
-      add: (p, qty = 1) => {
+      add: (p, qty = 1, quiet) => {
         const had = bag.find((l) => l.id === p.id)?.qty ?? 0, next = Math.min(p.stock, had + qty);
         if (next <= had) {
+          if (quiet && had) return true; // buying now with every piece already in the bag
           say(p.stock < 1 ? "This saree is sold out." : `All ${p.stock} available ${p.stock === 1 ? "piece is" : "pieces are"} already in your bag.`);
           return false;
         }
         putBag(had ? bag.map((l) => (l.id === p.id ? { ...l, qty: next } : l)) : [...bag, { id: p.id, qty: next }]);
         setQuick(null);
-        open("bag");
+        if (!quiet) open("bag");
         return true;
       },
       setQty: (id, qty) => putBag(bag.map((l) => (l.id === id ? { ...l, qty: Math.max(1, qty) } : l))),

@@ -14,9 +14,9 @@
   --color-ivory: #f3ebdd;
   --color-cream: #faf6ee;
   --color-rose: #b98589;
-  --color-rose-ink: #8c4f55;
+  --color-rose-ink: #7e434a;
   --color-ink: #252323;
-  --color-soft: #6b605b;
+  --color-soft: #5f5550;
   --color-line: rgb(37 35 35 / 0.16);
   --font-serif: var(--font-bodoni), "Bodoni 72", Didot, serif;
   --font-sans: var(--font-jost), "Futura", "Century Gothic", sans-serif;
@@ -87,6 +87,9 @@ dialog { color: inherit; }
 .anim [data-rv="img"].in img { scale: 1; }
 
 @keyframes rise { from { transform: translateY(105%); } }
+/* the opening shot: the camera settles back as the silk is drawn in */
+.dolly { animation: dolly 3.2s var(--ease-silk) both; }
+@keyframes dolly { from { transform: scale(1.09); } }
 @keyframes fade { from { opacity: 0; } }
 .line { display: block; overflow: hidden; padding-bottom: 0.14em; margin-bottom: -0.14em; }
 .line > span { display: block; animation: rise 1.25s var(--ease-silk) both; animation-delay: var(--d, 0s); }
@@ -96,6 +99,11 @@ dialog { color: inherit; }
 .no-bar::-webkit-scrollbar { display: none; }
 .skeleton { background: #e7ddcc; animation: breathe 1.8s ease-in-out infinite alternate; }
 @keyframes breathe { to { background: #efe6d7; } }
+
+.breathing { animation: breathing 0.7s ease-in-out infinite alternate; }
+@keyframes breathing { to { opacity: 0.45; } }
+/* moving between pages: the new one settles in, the header never blinks */
+.page-in { animation: fade 0.55s ease backwards; }
 
 dialog[open].fade-in { animation-duration: 0.35s; }
 dialog::backdrop { background: rgb(28 9 16 / 0.55); animation: fade 0.35s ease both; }

@@ -6,8 +6,8 @@ import { cx, day } from "@/lib/format";
 import { useShop } from "@/lib/shop";
 import type { ProductDetail, Site } from "@/lib/types";
 import { Qty } from "./BagDrawer";
-import { Price, stockNote, WishButton } from "./product";
-import { Inspector } from "./Studio";
+import { Inspector } from "./Inspector";
+import { AddButton, Price, stockNote, WishButton } from "./product";
 import { StarIcon } from "./ui/icons";
 import { Pic } from "./ui/Pic";
 
@@ -40,7 +40,7 @@ const Fold = ({ title, open, children }: { title: string; open?: boolean; childr
 );
 
 export function ProductView({ p, delivery }: { p: ProductDetail; delivery: Site["delivery"] }) {
-  const shop = useShop(), { seen } = shop;
+  const { seen } = useShop();
   const [shot, setShot] = useState(0), [qty, setQty] = useState(1), [bar, setBar] = useState(false);
   const buy = useRef<HTMLDivElement>(null);
   useEffect(() => seen(p.id), [p.id, seen]);
@@ -51,12 +51,11 @@ export function ProductView({ p, delivery }: { p: ProductDetail; delivery: Site[
     return () => io.disconnect();
   }, []);
   const spec = ([["Weave", p.weave], ["Fabric", p.fabric], ["Zari", p.zari], ["Colour", p.color], ["Saree length", p.length], ["Blouse", p.blouse], ["Origin", p.origin], ["Occasion", p.occasions.join(", ")], ["Product code", p.sku]] as const).filter(([, v]) => v);
-  const add = () => shop.add(p, qty);
   return (
     <>
       <div className="grid md:grid-cols-[1.28fr_1fr]">
         <div className="md:sticky md:top-0 md:h-screen">
-          <Inspector key={shot} p={p} photo={p.photos[shot]?.url} priority className="h-[118vw] max-h-[76svh] md:h-full md:max-h-none" />
+          <Inspector p={p} shot={shot} onShot={setShot} priority className="h-[118vw] max-h-[76svh] md:h-full md:max-h-none" />
           {p.photos.length > 1 && (
             <ul className="no-bar flex gap-2 overflow-x-auto p-3 md:absolute md:top-16 md:left-0 md:flex-col" aria-label="Photographs">
               {p.photos.map((x, i) => <li key={i}><button onClick={() => setShot(i)} aria-pressed={i === shot} aria-label={x.label ?? `Photograph ${i + 1}`} className={cx("relative block h-20 w-15 overflow-hidden outline-burgundy", i === shot && "outline-2")}><Pic src={x.url} alt="" fill sizes="60px" className="object-cover" /></button></li>)}
@@ -71,11 +70,11 @@ export function ProductView({ p, delivery }: { p: ProductDetail; delivery: Site[
           <p className="small text-soft">Inclusive of GST</p>
           {p.description && <p className="lead mt-6 max-w-[46ch]">{p.description}</p>}
 
-          {p.variants.length > 0 && (
+          {p.variants.some((v) => v.id !== p.id) && (
             <div className="mt-8">
               <p>Colour: {p.color}</p>
               <ul className="mt-3 flex flex-wrap gap-3">
-                {[p, ...p.variants].sort((a, b) => a.id - b.id).map((v) => <li key={v.id}><Link href={`/saree/${v.slug}`} aria-current={v.id === p.id ? "true" : undefined} aria-label={v.color ?? v.name} className={cx("relative block h-24 w-18 overflow-hidden outline-offset-3 outline-burgundy", v.id === p.id ? "outline-1" : "opacity-80 hover:opacity-100")}>{v.photos[0] && <Pic src={v.photos[0].url} alt="" fill sizes="72px" className="object-cover" />}</Link></li>)}
+                {[p, ...p.variants.filter((v) => v.id !== p.id)].sort((a, b) => a.id - b.id).map((v) => <li key={v.id}><Link href={`/saree/${v.slug}`} scroll={false} aria-current={v.id === p.id ? "true" : undefined} aria-label={`${v.color ?? v.name}, ${stockNote(v).toLowerCase()}`} title={v.color ?? v.name} className={cx("relative block h-24 w-18 overflow-hidden outline-offset-3 outline-burgundy", v.id === p.id ? "outline-1" : "opacity-80 hover:opacity-100")}>{v.photos[0] && <Pic src={v.photos[0].url} alt="" fill sizes="72px" className="object-cover" />}</Link></li>)}
               </ul>
             </div>
           )}
@@ -84,9 +83,10 @@ export function ProductView({ p, delivery }: { p: ProductDetail; delivery: Site[
             <p className={p.stock < 4 ? "text-rose-ink" : "text-soft"}>{stockNote(p)}</p>
             <div className="mt-3 flex flex-wrap gap-3">
               {p.stock > 1 && <Qty value={qty} max={p.stock} name={p.name} onChange={setQty} />}
-              <button className="btn min-w-48 flex-1" disabled={p.stock < 1} onClick={add}>{p.stock < 1 ? "Sold out" : "Add to bag"}</button>
+              <AddButton p={p} qty={qty} className="btn min-w-48 flex-1" />
               <WishButton p={p} className="size-[54px] shadow-[inset_0_0_0_1px_var(--color-line)]" />
             </div>
+            {p.stock > 0 && <AddButton p={p} qty={qty} go className="btn btn-ghost mt-3 w-full" />}
           </div>
           <Pin />
 
@@ -103,7 +103,7 @@ export function ProductView({ p, delivery }: { p: ProductDetail; delivery: Site[
       </div>
       <div className={cx("fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-4 bg-cream px-[var(--gut)] py-3 shadow-[0_-8px_30px_rgb(37_35_35/0.1)] transition-transform duration-500 ease-silk md:hidden", bar && p.stock > 0 ? "" : "translate-y-full")} aria-hidden={!bar} inert={!bar}>
         <div className="min-w-0"><p className="truncate">{p.name}</p><Price p={{ price: p.price, mrp: p.price }} /></div>
-        <button className="btn shrink-0 px-6!" onClick={add}>Add to bag</button>
+        <AddButton p={p} qty={qty} className="btn shrink-0 px-6!" />
       </div>
     </>
   );

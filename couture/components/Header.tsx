@@ -6,8 +6,9 @@ import { call } from "@/lib/client";
 import { cx, inr } from "@/lib/format";
 import { useShop } from "@/lib/shop";
 import type { Collection, Listing } from "@/lib/types";
+import { MegaPanel, type Menu, type MenuKey } from "./MegaMenu";
 import { Dialog } from "./ui/Dialog";
-import { BagIcon, CloseIcon, HeartIcon, MenuIcon, SearchIcon, UserIcon } from "./ui/icons";
+import { BagIcon, ChevronIcon, CloseIcon, HeartIcon, MenuIcon, SearchIcon, UserIcon } from "./ui/icons";
 import { Photo } from "./ui/Photo";
 
 export const NAV = [
@@ -27,10 +28,30 @@ export const Wordmark = ({ className }: { className?: string }) => (
 
 const Count = ({ n }: { n: number }) => (n ? <span className="absolute top-1 right-0 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-rose px-1 text-[11px] leading-none text-night num">{n}</span> : null);
 
-export function Header({ announcement }: { announcement: { text: string; link?: string } | null }) {
+const MEGA = ["Shop", "Collections", "Wedding"];
+
+export function Header({ announcement, menu, collections }: { announcement: { text: string; link?: string } | null; menu: Menu; collections: Collection[] }) {
   const path = usePathname(), shop = useShop();
   const [state, set] = useState({ top: true, hidden: false });
-  const last = useRef(0);
+  const last = useRef(0), bar = useRef<HTMLElement>(null), wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [mega, setMega] = useState<MenuKey | null>(null), [shown, setShown] = useState<MenuKey>("Shop");
+  const hover = (k: MenuKey | null, ms: number) => {
+    clearTimeout(wait.current);
+    wait.current = setTimeout(() => { if (k) setShown(k); setMega(k); }, ms);
+  };
+  useEffect(() => {
+    if (!mega) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMega(null);
+      bar.current?.querySelector<HTMLElement>(`[data-mega="${mega}"]`)?.focus();
+    };
+    const out = (e: Event) => !bar.current?.contains(e.target as Node) && setMega(null);
+    addEventListener("keydown", key);
+    addEventListener("pointerdown", out);
+    addEventListener("focusin", out);
+    return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", out); removeEventListener("focusin", out); };
+  }, [mega]);
   useEffect(() => {
     const on = () => {
       const y = scrollY, over = path === "/" ? innerHeight * 1.5 : 12, free = path === "/" ? innerHeight * 0.85 : 12;
@@ -44,13 +65,13 @@ export function Header({ announcement }: { announcement: { text: string; link?: 
     addEventListener("scroll", on, { passive: true });
     return () => removeEventListener("scroll", on);
   }, [path]);
-  const clear = path === "/" && state.top;
+  const clear = path === "/" && state.top && !mega;
   const item = "relative grid size-11 place-items-center transition-opacity hover:opacity-65";
 
   return (
     <>
       <a href="#main" className="fixed top-2 left-2 z-[60] -translate-y-20 bg-burgundy px-4 py-3 text-cream focus:translate-y-0">Skip to content</a>
-      <header className={cx("no-print inset-x-0 top-0 z-40 transition-[transform,background-color,color] duration-500 ease-silk", clear ? "on-dark text-cream" : "bg-ivory/97 text-ink", path === "/" ? "fixed" : "sticky", state.hidden && "-translate-y-full")}>
+      <header ref={bar} onPointerLeave={(e) => e.pointerType === "mouse" && hover(null, 160)} onClick={(e) => { if ((e.target as HTMLElement).closest("a")) { clearTimeout(wait.current); setMega(null); } }} className={cx("no-print inset-x-0 top-0 z-40 transition-[transform,background-color,color] duration-500 ease-silk", clear ? "on-dark text-cream" : "bg-ivory/97 text-ink", path === "/" ? "fixed" : "sticky", state.hidden && !mega && "-translate-y-full")}>
         {announcement && !clear && (
           <div className="bg-burgundy px-4 py-1.5 text-center text-[0.8rem] text-cream sm:text-[0.9rem]">
             {announcement.link ? <Link href={announcement.link} className="hover:underline">{announcement.text}</Link> : announcement.text}
@@ -59,9 +80,16 @@ export function Header({ announcement }: { announcement: { text: string; link?: 
         <div className="wrap grid h-[var(--head)] grid-cols-[1fr_auto_1fr] items-center gap-4 nav:grid-cols-[auto_1fr_auto] nav:gap-[clamp(28px,4vw,72px)]">
           <nav aria-label="Main" className="hidden items-center gap-[clamp(16px,1.9vw,34px)] nav:flex">
             {NAV.map(([label, href]) => (
-              <Link key={label} href={href} className="relative py-2 whitespace-nowrap text-[0.98rem] after:absolute after:inset-x-0 after:bottom-1 after:h-px after:origin-right after:scale-x-0 after:bg-current after:transition-transform after:duration-500 after:ease-silk hover:after:origin-left hover:after:scale-x-100">
+              <div key={label} className="flex items-center" onPointerEnter={(e) => e.pointerType === "mouse" && hover(MEGA.includes(label) ? (label as MenuKey) : null, mega ? 60 : 130)}>
+              <Link href={href} className="relative py-2 whitespace-nowrap text-[0.98rem] after:absolute after:inset-x-0 after:bottom-1 after:h-px after:origin-right after:scale-x-0 after:bg-current after:transition-transform after:duration-500 after:ease-silk hover:after:origin-left hover:after:scale-x-100">
                 {label}
               </Link>
+              {MEGA.includes(label) && (
+                <button data-mega={label} aria-expanded={mega === label} aria-controls="mega" aria-label={`${label} menu`} className="-mr-2 grid h-11 w-6 place-items-center" onClick={() => { clearTimeout(wait.current); setShown(label as MenuKey); setMega(mega === label ? null : (label as MenuKey)); }}>
+                  <ChevronIcon className={cx("size-3.5 transition-transform duration-300", mega === label && "rotate-180")} />
+                </button>
+              )}
+              </div>
             ))}
           </nav>
           <div className="flex items-center nav:hidden">
@@ -75,6 +103,9 @@ export function Header({ announcement }: { announcement: { text: string; link?: 
             <Link className={item} href="/wishlist" aria-label={`Wishlist, ${shop.wish.length} saved`}><HeartIcon /><Count n={shop.wish.length} /></Link>
             <button className={item} onClick={() => shop.open("bag")} aria-label={`Shopping bag, ${shop.count} items`}><BagIcon /><Count n={shop.count} /></button>
           </div>
+        </div>
+        <div id="mega" role="region" aria-label={`${shown} menu`} inert={!mega} className={cx("absolute inset-x-0 top-full hidden max-h-[calc(100vh-var(--head))] overflow-y-auto bg-ivory text-ink shadow-[0_24px_40px_rgb(37_35_35/0.09)] transition-[opacity,translate,visibility] duration-400 ease-silk nav:block", mega ? "visible" : "invisible -translate-y-2 opacity-0")}>
+          <div key={shown} className="wrap fade-in pt-8 pb-12" style={{ animationDuration: "0.3s" }}>{shown && <MegaPanel name={shown} menu={menu} collections={collections} />}</div>
         </div>
       </header>
     </>

@@ -107,7 +107,7 @@ export function Listing({ d, hideCategory }: { d: Data; hideCategory?: boolean }
             </ul>
           )}
           {d.items.length ? (
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-11 md:grid-cols-3 md:gap-x-6 md:gap-y-16">{d.items.map((p, i) => <li key={p.id}><ProductCard p={p} priority={i < 3} sizes="(min-width:1024px) 26vw, (min-width:768px) 32vw, 46vw" /></li>)}</ul>
+            <><h2 className="sr-only">Sarees</h2><ul className="grid grid-cols-2 gap-x-4 gap-y-11 md:grid-cols-3 md:gap-x-6 md:gap-y-16">{d.items.map((p, i) => <li key={p.id}><ProductCard p={p} priority={i < 3} sizes="(min-width:1024px) 26vw, (min-width:768px) 32vw, 46vw" /></li>)}</ul></>
           ) : (
             <div className="py-20"><h2 className="h2">No sarees match</h2><p className="mt-3 max-w-[44ch] text-soft">Try removing a filter or two. Searching for a weave, a colour or an occasion usually works best.</p>{any ? <button className="btn mt-7" onClick={f.reset}>Clear filters</button> : <Link href="/shop" className="btn mt-7">See all sarees</Link>}</div>
           )}

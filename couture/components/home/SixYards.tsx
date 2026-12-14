@@ -1,9 +1,9 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "@/lib/format";
 import { use3D, useOnScreen, usePinProgress } from "@/lib/hooks";
-import type { Dye } from "../three/SilkInstallation";
+import type { Dye, Live } from "../three/SilkInstallation";
 import { Photo } from "../ui/Photo";
 
 const SilkInstallation = dynamic(() => import("../three/SilkInstallation"), { ssr: false });
@@ -23,13 +23,38 @@ const STAGES = [
 
 /** One modelled saree, inspected from end to end as the visitor scrolls. */
 export function SixYards() {
-  const box = useRef<HTMLElement>(null), live = useRef({ p: 0 });
+  const box = useRef<HTMLElement>(null), live = useRef<Live>({ p: 0, yaw: 0, pitch: 0, near: false }), grab = useRef<{ x: number; y: number } | null>(null);
   const mode = use3D(), near = useOnScreen(box, "900px");
   const [stage, setStage] = useState(0), [dye, setDye] = useState(0), [started, setStarted] = useState(false);
-  if (near && !started) setStarted(true);
+  const [scrolled, setScrolled] = useState(false), [close, setClose] = useState(false), [turn, setTurn] = useState("");
+  // the second scene waits until the visitor is actually on the way to it
+  useEffect(() => {
+    const on = () => scrollY > 8 && setScrolled(true);
+    on();
+    addEventListener("scroll", on, { passive: true, once: false });
+    return () => removeEventListener("scroll", on);
+  }, []);
+  if (near && scrolled && !started) setStarted(true);
+  const face = (yaw: number, pitch: number) => {
+    live.current.yaw = Math.min(1.25, Math.max(-1.25, yaw));
+    live.current.pitch = Math.min(0.5, Math.max(-0.5, pitch));
+    if (mode === "still") setTurn(`${live.current.yaw.toFixed(2)},${live.current.pitch.toFixed(2)}`);
+  };
+  const step = (v: boolean) => {
+    live.current.near = v;
+    setClose(v);
+  };
   usePinProgress(box, (p) => {
     live.current.p = p;
-    setStage(Math.min(STAGES.length - 1, Math.round(p * (STAGES.length - 1))));
+    const s = Math.min(STAGES.length - 1, Math.round(p * (STAGES.length - 1)));
+    setStage((was) => {
+      if (was !== s) {
+        live.current.yaw = live.current.pitch = 0; // each chapter opens on its own view
+        live.current.near = false;
+        setClose(false);
+      }
+      return s;
+    });
   });
 
   if (mode === "none")
@@ -43,19 +68,32 @@ export function SixYards() {
     );
 
   return (
-    <section ref={box} className="relative h-[380svh]" aria-label="Six yards of silk, in three dimensions">
+    <section ref={box} className="relative h-[380svh] cursor-grab touch-pan-y select-none active:cursor-grabbing" aria-label="Six yards of silk, in three dimensions"
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest("button, label, input, a")) return;
+        grab.current = { x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const g = grab.current;
+        if (!g) return;
+        face(live.current.yaw + (e.clientX - g.x) * 0.006, live.current.pitch + (e.pointerType === "mouse" ? (e.clientY - g.y) * 0.004 : 0));
+        grab.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={() => (grab.current = null)} onPointerCancel={() => (grab.current = null)}>
       <div className="sticky top-0 h-[100svh] min-h-[560px] overflow-hidden">
-        {started && mode && <SilkInstallation live={live} dye={DYES[dye]} still={mode === "still"} stage={stage} />}
+        {started && mode && <SilkInstallation live={live} dye={DYES[dye]} still={mode === "still"} stage={stage} turn={turn + close} />}
         <div className="wrap pointer-events-none relative h-full pt-[calc(var(--head)+clamp(0px,3vh,32px))]">
           <div className="grid">
             {STAGES.map((s, i) => (
-              <div key={s.title} className={cx("col-start-1 row-start-1 transition-all duration-700 ease-silk", stage === i ? "opacity-100" : i < stage ? "-translate-y-6 opacity-0" : "translate-y-6 opacity-0")}>
+              <div key={s.title} className={cx("col-start-1 row-start-1 transition-all duration-700 ease-silk", stage === i ? (close ? "opacity-0" : "opacity-100") : i < stage ? "-translate-y-6 opacity-0" : "translate-y-6 opacity-0")}>
                 <h2 className="h1">{s.title}</h2>
                 <p className="mt-4 max-w-[38ch] md:text-[1.1rem]">{s.text}</p>
               </div>
             ))}
           </div>
-          <fieldset className="pointer-events-auto mt-6 w-fit">
+          <div className={cx("pointer-events-auto mt-6 w-fit transition-[background-color,padding] duration-500", close && "bg-ivory/95 px-5 py-4")}>
+          <fieldset>
               <legend className="mb-1">Silk in {DYES[dye].name.toLowerCase()}</legend>
               <div className="-ml-2 flex">
                 {DYES.map((d, i) => (
@@ -66,6 +104,11 @@ export function SixYards() {
                 ))}
               </div>
           </fieldset>
+          <div className="pointer-events-auto mt-3 flex flex-wrap items-center gap-x-6">
+            <button className="lnk" aria-pressed={close} onClick={() => step(!close)}>{close ? "Step back" : "See the threads"}</button>
+            <span className="text-soft max-md:hidden">Drag to turn the cloth</span>
+          </div>
+          </div>
         </div>
       </div>
     </section>

@@ -38,4 +38,15 @@ module.exports = async (c) => {
       WHEN p.occasion = 'Wedding' AND p.color = 'Red' THEN '{Wedding,Bridal}'::text[] WHEN p.occasion = 'Wedding' THEN '{Wedding,Reception}'::text[]
       WHEN p.occasion = 'Party' THEN '{Party,Reception}'::text[] WHEN p.occasion = 'Traditional' THEN '{Traditional,Festive}'::text[] ELSE ARRAY[p.occasion] END
     WHERE p.occasions = '{}' AND p.occasion IS NOT NULL AND p.meta ? 'legacy_id'`);
+  // and, once each, mark where the fabric, border and pallu are visible in the demonstration photographs (per cent across, per cent down)
+  const marks = {
+    "1705164454907-a04fe248f675": { fabric: [60, 52], border: [54, 62], pallu: [66, 84] },
+    "1609748340041-f5d61e061ebc": { fabric: [62, 44], border: [49, 58], pallu: [66, 76] },
+    "1610030469983-98e550d6193c": { fabric: [42, 52], border: [57, 60], pallu: [67, 80] },
+    "1610189012906-4c0aa9b9781e": { fabric: [55, 60], border: [36, 82], pallu: [72, 87] },
+    "1610030469668-8e9f641aaf27": { fabric: [62, 34], border: [47, 54] }
+  };
+  for (const [photo, inspect] of Object.entries(marks))
+    await c.query(`UPDATE products SET meta = meta || jsonb_build_object('inspect', COALESCE(meta->'inspect', $2::jsonb), 'inspect_seeded', true)
+      WHERE meta ? 'legacy_id' AND meta->>'photo' LIKE '%' || $1 || '%' AND NOT meta ? 'inspect_seeded'`, [photo, JSON.stringify(inspect)]);
 };

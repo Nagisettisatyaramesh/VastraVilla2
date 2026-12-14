@@ -8,10 +8,11 @@ import * as THREE from "three";
 type Ctx = CanvasRenderingContext2D;
 
 function canvas(w: number, h: number, draw: (c: Ctx) => void, repeatX: boolean, repeatY = true) {
-  const el = document.createElement("canvas");
-  el.width = w;
-  el.height = h;
+  const el = document.createElement("canvas"), k = innerWidth < 800 ? 0.5 : 1; // phones get a quarter of the pixels
+  el.width = w * k;
+  el.height = h * k;
   const c = el.getContext("2d")!;
+  c.scale(k, k);
   c.fillStyle = "#000";
   c.fillRect(0, 0, w, h);
   c.fillStyle = c.strokeStyle = "#fff";

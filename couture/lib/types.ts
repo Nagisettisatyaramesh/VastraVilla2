@@ -19,7 +19,7 @@ export type Listing = {
 export type Collection = { slug: string; title: string; description: string | null; image: string | null; count: number };
 export type Look = { id: number; title: string; body: string | null; image: string; focus: string | null; layout: "full" | "left" | "right"; collection: string | null; collection_title: string | null };
 export type Home = {
-  collections: Collection[]; lookbook: Look[]; rails: Record<"new" | "best" | "trending" | "wedding", Product[]>; studio: StudioProduct | null;
+  collections: Collection[]; lookbook: Look[]; rails: Record<"new" | "best" | "trending" | "wedding", Product[]>; bench: StudioProduct[];
   reviews: { rating: number; title: string | null; body: string; name: string; product: string; slug: string }[];
 };
 export type Site = {

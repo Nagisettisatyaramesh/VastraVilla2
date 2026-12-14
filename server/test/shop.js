@@ -27,6 +27,7 @@ const hmac = (k, s) => crypto.createHmac("sha256", k).update(s).digest("hex");
   const lo = await call("GET", "/shop/products?min=10000&max=20000"); ok(lo.items.every((p) => p.price >= 10000 && p.price <= 20000), "price range");
   const p1 = await call("GET", "/shop/products?per=5"), p2 = await call("GET", "/shop/products?per=5&page=2"); ok(p1.pages > 1 && !p1.items.some((x) => p2.items.some((y) => y.id === x.id)), "pagination does not repeat");
   ok((await call("GET", "/shop/products?q=" + encodeURIComponent("'; DROP TABLE products;--"))).total === 0, "hostile search is harmless");
+  const bench = (await call("GET", "/shop/home")).bench; ok(bench.length > 0 && bench.length <= 5 && bench.every((p) => p.stock > 0 && (p.modelUrl || p.inspect)), "inspection bench holds only in-stock sarees with a model or marked cloth");
   await call("GET", "/shop/products/not-a-saree", undefined, { want: [404] }); ok(true, "unknown saree is 404");
   const pub = await call("GET", "/shop/products/" + p1.items[0].slug); ok(!("cost_price" in pub) && !("wholesale_price" in pub), "cost and wholesale prices are never exposed");
 

@@ -42,6 +42,23 @@ export function use3D(): "full" | "still" | "none" | null {
   return ok === null ? null : ok ? (reduced ? "still" : "full") : "none";
 }
 
+/** True once the page has loaded and the browser is idle: heavy scenes wait for this so reading and tapping come first. */
+export function useIdle() {
+  const [on, set] = useState(false);
+  useEffect(() => {
+    let id = 0, t: ReturnType<typeof setTimeout>;
+    const go = () => ("requestIdleCallback" in window ? (id = requestIdleCallback(() => set(true), { timeout: 1500 })) : (t = setTimeout(() => set(true), 300)));
+    if (document.readyState === "complete") go();
+    else addEventListener("load", go, { once: true });
+    return () => {
+      removeEventListener("load", go);
+      if (id) cancelIdleCallback(id);
+      clearTimeout(t);
+    };
+  }, []);
+  return on;
+}
+
 /** 0 → 1 as `ref` scrolls through a pinned (sticky) stretch. Calls back outside React to avoid re-rendering on scroll. */
 export function usePinProgress(ref: RefObject<HTMLElement | null>, fn: (p: number) => void) {
   useEffect(() => {

@@ -25,6 +25,10 @@ float drapeEdge(float v){
   float sway = .010*sin(uTime*.42+v*3.2) + .006*sin(uTime*.71+v*6.1);
   float rest = mix(.465 + .155*pow(1.-v,1.7) - .10*v + .035*sin(v*4.2+.6), .60 + .045*sin(v*3.3+.4) - .05*v, uPortrait);
   float shut = 1.16 + .05*sin(v*5.);
+#ifdef VEIL
+  rest += mix(.022 + .06*pow(1.-v,1.5) + .012*sin(v*6.+1.3+uTime*.21), .065 + .03*sin(v*5.+2.+uTime*.2), uPortrait);
+  sway *= 1.5;
+#endif
   return mix(-.12, mix(rest, shut, uClose), uIn) + sway*(1.-uClose*.7);
 }
 vec3 drapeAt(vec2 uv){
@@ -42,6 +46,9 @@ vec3 drapeAt(vec2 uv){
   float x = u - (.55*a1*cos(p1) + .45*a2*cos(p2))*.62;  // trochoidal: ridges tighten, valleys stay broad
   // slow diagonal tension across the pleats
   z += .030*slack*vnoise(vec2(u*5.+v*3.4, v*2.6-u*2.+uTime*.05));
+#ifdef VEIL
+  z = z*.62 + .03*sin(u*17. + v*4. + uTime*.4) - .10;       // a lighter cloth: broader, softer folds, hanging behind
+#endif
   z += .020*sin(v*5.5 + u*7. - uTime*.55)*(1.-v*.6);
   vec2 d = vec2(x*e, v) - mix(uPointer, uPointer.yx, uPortrait);
   d.x *= mix(uAspect, 1./uAspect, uPortrait);
@@ -66,6 +73,28 @@ void main(){
   vN = normalize(cross(du,dv)) * mix(1.,-1.,uPortrait);
   vP = p; vZ = p.z;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
+}
+`;
+
+/** The second layer: sheer champagne organza. It is nearly clear face-on and gathers colour where the cloth turns away. */
+export const veilFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv; varying vec3 vN, vT, vB, vP; varying float vZ;
+uniform vec3 uGold; uniform vec2 uKey; uniform float uIn, uClose;
+void main(){
+  vec3 V = normalize(cameraPosition - vP), N = normalize(vN); if(dot(N,V)<0.) N = -N;
+  vec3 L = normalize(vec3(.62+uKey.x,.50+uKey.y,.66)), H = normalize(L+V);
+  float turn = pow(1.-max(0.,dot(N,V)),1.35), t = dot(normalize(vT),H);
+  float sheen = pow(max(0.,1.-t*t),48.)*max(0.,dot(N,L));
+  vec2 c = vUv*vec2(1150.,760.); float px = max(fwidth(c.x),fwidth(c.y));
+  float net = mix(1., .72+.56*(sin(c.x*3.1416)*.5+.5)*(sin(c.y*3.1416)*.5+.5), 1.-smoothstep(.4,1.2,px));
+  float edge = (1.-vUv.x)/.008, hem = 1.-smoothstep(.8,1.,edge);
+  vec3 col = mix(vec3(.62,.45,.36), vec3(.98,.86,.70), .35+.65*max(0.,dot(N,L))) + sheen*vec3(1.,.9,.74)*.55;
+  col = mix(col, uGold*(.55+1.3*max(0.,dot(N,L))+sheen), hem);
+  float a = (.10 + .50*turn + .22*sheen)*net;
+  a = mix(a, .92, hem)*smoothstep(0.,.25,uIn)*(1.-smoothstep(.55,.95,uClose));
+  gl_FragColor = vec4(col, a);
+  #include <colorspace_fragment>
 }
 `;
 
@@ -137,6 +166,7 @@ varying vec2 vUv; varying vec3 vN, vT, vB, vP; varying float vZ;
 uniform vec3 uSilk, uShot, uEdge, uGold;
 uniform sampler2D uBorderTex, uBodyTex, uPalluTex;
 uniform float uTimeF, uFade;
+uniform vec2 uKey;                                         // moves the window: the sweep of light as the cloth arrives, then the pointer
 
 float satin(vec3 T, vec3 H, float n){ float d = dot(T,H); return pow(max(0.,1.-d*d), n); }
 float h21(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
@@ -165,6 +195,10 @@ void main(){
   if(upper < 1.){ gold = texture2D(uBorderTex, vec2(s*1.05, upper)).r; ground = mix(uEdge, uSilk, smoothstep(.66,1.,upper)*step(1.,pal)); }
   cell = vec2(s*520., w*900.);
 #endif
+#if ${mode} == 0
+  float roll = 1.-smoothstep(0.,.10,depth);                    // the hem is turned under, so its edge is round and casts inwards
+  N = normalize(N + T*roll*.85);
+#endif
   // individual threads: only resolved when close enough not to shimmer
   float px = max(fwidth(cell.x), fwidth(cell.y));
   float near = 1.-smoothstep(.35,1.1,px);
@@ -183,7 +217,7 @@ void main(){
   ground *= 1.+slub*.11;
 
   // ---- light: a tall warm window from the right, a soft rose bounce from the left
-  vec3 L1 = normalize(vec3(.62,.50,.66)), L2 = normalize(vec3(-.80,.18,.50)), L3 = normalize(vec3(.05,-.75,.55));
+  vec3 L1 = normalize(vec3(.62+uKey.x,.50+uKey.y,.66)), L2 = normalize(vec3(-.80,.18,.50)), L3 = normalize(vec3(.05,-.75,.55));
   vec3 C1 = vec3(1.0,.93,.83)*1.75, C2 = vec3(.95,.66,.66)*.62, C3 = vec3(.75,.55,.62)*.22;
   float d1 = max(0.,dot(N,L1)), d2 = max(0.,dot(N,L2)), d3 = max(0.,dot(N,L3));
   vec3 H1 = normalize(L1+V), H2 = normalize(L2+V);

@@ -5,7 +5,7 @@ import { Footer } from "@/components/Footer";
 import { Header, MobileMenu, Search } from "@/components/Header";
 import { QuickView } from "@/components/product";
 import { Reveals } from "@/components/ui/Reveal";
-import { getCollections, getSite } from "@/lib/api";
+import { getCollections, getMenu, getSite } from "@/lib/api";
 import { inr, SITE_URL } from "@/lib/format";
 import { ShopProvider } from "@/lib/shop";
 import "./globals.css";
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  const [site, collections] = await Promise.all([getSite(), getCollections()]);
+  const [site, collections, menu] = await Promise.all([getSite(), getCollections(), getMenu()]);
   const a = site.content.announcement, free = site.delivery.freeAbove;
   const announcement = a?.text ? { text: a.text, link: a.link } : free ? { text: `Complimentary shipping in India above ${inr(free)}`, link: "/shipping-returns" } : null;
   const org = { "@context": "https://schema.org", "@type": "Organization", name: site.store.name, url: SITE_URL, ...(site.store.email && { email: site.store.email }), ...(site.store.phone && { telephone: site.store.phone }), sameAs: Object.values(site.content.social) };
@@ -32,7 +32,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
       <body>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(org).replace(/</g, "\\u003c") }} />
         <ShopProvider>
-          <Header announcement={announcement} />
+          <Header announcement={announcement} menu={menu} collections={collections} />
           <main id="main">{children}</main>
           <Footer site={site} collections={collections} demo={process.env.SHOW_DEMO_NOTICE !== "0"} />
           <MobileMenu collections={collections} />

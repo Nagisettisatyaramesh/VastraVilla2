@@ -152,15 +152,16 @@ r.get("/site", h(async (req, res) => {
 r.get("/home", customer(false), h(async (req, res) => {
   const rows = await load(req.customer), live = rows.filter((p) => p.stock > 0 && ((p.meta || {}).photo || p.media.some((m) => m.kind === "image"))), take = (xs) => xs.slice(0, 8).map(shape);
   const sold = live.filter((p) => p.sold > 0).sort((a, b) => b.sold - a.sold), chosen = live.filter((p) => p.tags.includes("best") && !sold.includes(p));
-  // the studio shows a saree with a real 3D model when there is one, otherwise its photography
-  const s = live.find((x) => x.model_url) || live.find((x) => (x.meta || {}).inspect) || live[0];
+  // the inspection bench: sarees with a real 3D model first, then those whose fabric, border or pallu has been marked on the photograph
+  const marked = (p) => Object.keys((p.meta || {}).inspect || {}).length > 0;
+  const bench = [...live.filter((p) => p.model_url), ...live.filter((p) => !p.model_url && marked(p)).sort((a, b) => b.final - a.final)].slice(0, 5);
   res.json({
     collections: await collections(rows, "active AND featured"), lookbook: await lookbook(),
     rails: {
       new: take([...live].sort(SORTS.new)), best: take([...sold, ...chosen]),
       trending: take(live.filter((p) => p.heat > 0).sort((a, b) => b.heat - a.heat)), wedding: take(live.filter((p) => occ(p).includes("Wedding")).sort((a, b) => b.final - a.final))
     },
-    studio: s ? { ...shape(s), modelUrl: s.model_url, inspect: (s.meta || {}).inspect || null } : null,
+    bench: (bench.length ? bench : live.slice(0, 1)).map((p) => ({ ...shape(p), modelUrl: p.model_url, inspect: (p.meta || {}).inspect || null })),
     reviews: await all(`SELECT r.rating, r.title, r.body, split_part(c.name, ' ', 1) AS name, p.name AS product, p.slug FROM reviews r JOIN customers c ON c.id = r.customer_id JOIN products p ON p.id = r.product_id
       WHERE r.status = 'approved' AND r.rating >= 4 AND p.status IN ('published','out_of_stock') ORDER BY r.id DESC LIMIT 6`)
   });

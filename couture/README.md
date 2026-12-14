@@ -93,4 +93,9 @@ node test/shop.js
 - `components/three/` the silk: `silk-shader.ts` (cloth, two-tone dye, zari), `zari.ts` (motifs drawn in code), `HeroSilk`, `SilkInstallation`, `ModelViewer` (GLB).
 - `lib/hooks.ts` chooses full 3D, a still frame (reduced motion) or photographs only (weak device or no WebGL).
 - A saree shows a 3D view only when a model of that saree is uploaded: **Products > a saree > 3D model**.
+- **Come closer** (`components/Studio.tsx`, `Inspector.tsx`) shows up to five in-stock sarees: those with a 3D model first, then those whose fabric, border or pallu is marked under **Products > a saree**. Captions repeat what the catalogue records, nothing more.
+- 3D scenes start only after the page has loaded and the browser is idle, and compile in the background (`three/Precompile.tsx`). Keep it that way: it is what keeps phones responsive.
+- Menus (`MegaMenu.tsx`) are built from the live catalogue, so every entry leads to sarees.
+- **Add to bag** and **Buy now** check live stock first. Buy now adds to the bag and opens checkout, so anything already in the bag is included.
+- After updating, run `node db/migrate.js` in `server/` and deploy the API before the website: the homepage reads new data from it.
 - Motion uses CSS and GSAP. Framer Motion was left out because nothing needed it.

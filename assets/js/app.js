@@ -8,8 +8,59 @@
   const byId = (id) => P.find((p) => p.id === Number(id));
   const catBy = (slug) => CATS.find((c) => c.slug === slug);
   const off = (p) => Math.round((1 - p.price / p.mrp) * 100);
-  const photo = (p, w = 900) => IMG(p.photo, w);
+  const photo = (p, w = 900) => p.img || IMG(p.photo, w);
   const FREE_SHIP = 2999;
+
+  /* ---------------- live server (PostgreSQL back office) ----------------
+     When the site is served by the Vastra Villa server, /api answers and prices, stock, checkout,
+     sign-in and tracking are live. On a static host (no /api) everything below quietly stays off
+     and the site works from data.js and this browser, as before. */
+  const api = {
+    on: sessionStorage.getItem("vv2_api") === "1",
+    token: () => localStorage.getItem("vv2_ctoken"),
+    setToken(t) { t ? localStorage.setItem("vv2_ctoken", t) : localStorage.removeItem("vv2_ctoken"); },
+    async call(method, path, body) {
+      const r = await fetch("/api" + path, { method, headers: { "Content-Type": "application/json", ...(api.token() ? { Authorization: "Bearer " + api.token() } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 && api.token()) api.setToken(null);
+      if (!r.ok) throw new Error(d.error || "Something went wrong — please try again.");
+      return d;
+    },
+    get: (p) => api.call("GET", p), post: (p, b) => api.call("POST", p, b || {}), put: (p, b) => api.call("PUT", p, b || {}), del: (p) => api.call("DELETE", p)
+  };
+  /** Merge the server catalogue into P: live price & stock for known sarees, plus new (e.g. seller) sarees. */
+  function applyCatalog(d) {
+    if (!d || !Array.isArray(d.products)) return;
+    const seen = new Set();
+    d.products.forEach((s) => {
+      let p = P.find((x) => x.code === s.sku);
+      if (!p) {
+        const c = CATS.find((x) => x.slug === s.cat) || CATS[0];
+        p = { id: 10000 + s.pid, name: s.name, cat: c.slug, category: c.name, fabric: s.fabric || "Silk", technique: s.technique || "Handloom", zari: s.zari || "No Zari",
+          occasion: s.occasion || "Festive", color: s.color || "Multi", photo: s.photo || c.photo, focus: s.focus || "50% 50%", base: s.base || "#481B2B", accent: s.accent || "#C3A16B",
+          motif: s.motif || "butta", tex: s.tex || "gold", tags: s.tags || [], origin: s.origin || c.region, code: s.sku, blurb: s.blurb || c.line };
+        P.push(p);
+      }
+      const img = (s.media || []).find((m) => m.kind !== "video");
+      Object.assign(p, { pid: s.pid, price: s.price, mrp: s.mrp, stock: s.stock, wholesale: s.wholesale }, img && !s.photo ? { img: img.url } : {});
+      seen.add(p.code);
+    });
+    P.forEach((p) => { if (!seen.has(p.code)) p.stock = 0; }); // no longer sold online
+  }
+  if (api.on) { try { applyCatalog(JSON.parse(localStorage.getItem("vv2_catalog"))); } catch (e) { /* no cached catalogue yet */ } }
+  const liveReady = (async () => {
+    if (!/^https?:$/.test(location.protocol) || sessionStorage.getItem("vv2_api") === "0") return false;
+    try {
+      const r = await fetch("/api/catalog", { headers: api.token() ? { Authorization: "Bearer " + api.token() } : {} });
+      if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) throw 0;
+      const d = await r.json();
+      localStorage.setItem("vv2_catalog", JSON.stringify(d));
+      sessionStorage.setItem("vv2_api", "1"); api.on = true;
+      applyCatalog(d);
+      document.dispatchEvent(new CustomEvent("vv:change", { detail: "catalog" }));
+      return true;
+    } catch (e) { sessionStorage.setItem("vv2_api", "0"); api.on = false; return false; }
+  })();
 
   /* ---------------- store ---------------- */
   const ls = {
@@ -46,13 +97,23 @@
     toggle(id) {
       id = Number(id); const w = ls.get("wish", []), on = !w.includes(id);
       ls.set("wish", on ? [...w, id] : w.filter((x) => x !== id));
+      wish.push();
       toast(on ? "Saved to your wishlist" : "Removed from your wishlist", on ? "View" : null, () => (location.href = "wishlist.html"));
+    },
+    /** signed in on the live server: keep the wishlist in the customer's account */
+    push() { if (api.on && api.token()) api.put("/me/wishlist", { skus: wish.ids().map(byId).filter(Boolean).map((p) => p.code) }).catch(() => {}); },
+    async pull() {
+      if (!api.on || !api.token()) return;
+      const skus = await api.get("/me/wishlist").catch(() => null); if (!skus) return;
+      const ids = skus.map((c) => (P.find((p) => p.code === c) || {}).id).filter(Boolean);
+      const merged = [...new Set([...ids, ...wish.ids()])];
+      ls.set("wish", merged); if (merged.length > ids.length) wish.push();
     }
   };
   const user = {
     get: () => ls.get("user", null),
     set: (u) => ls.set("user", u),
-    logout() { localStorage.removeItem("vv2_user"); document.dispatchEvent(new CustomEvent("vv:change", { detail: "user" })); }
+    logout() { api.setToken(null); localStorage.removeItem("vv2_user"); document.dispatchEvent(new CustomEvent("vv:change", { detail: "user" })); }
   };
   const orders = { all: () => ls.get("orders", []), add(o) { ls.set("orders", [o, ...orders.all()]); }, find: (no) => orders.all().find((o) => o.no.toUpperCase() === String(no).trim().toUpperCase()) };
 
@@ -390,10 +451,16 @@
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
     $("#q").addEventListener("input", (e) => runSearch(e.target.value));
-    $("#newsForm").addEventListener("submit", (e) => { e.preventDefault(); e.target.reset(); toast("Thank you — you're on the list for The Villa Letters."); });
+    $("#newsForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = e.target.querySelector("input").value.trim();
+      if (api.on) { try { await api.post("/newsletter", { email }); } catch (err) { return toast(err.message); } }
+      e.target.reset(); toast("Thank you — you're on the list for The Villa Letters.");
+    });
     document.addEventListener("vv:change", renderBag);
     loader(() => { reveal(); document.dispatchEvent(new Event("vv:ready")); });
   });
 
-  window.VV = { P, CATS, IMG, $, $$, inr, byId, catBy, off, photo, avail, bag, wish, user, orders, card, toast, reveal, open, closeAll, openBag, whenVV3D, I, FREE_SHIP, get lenis() { return lenis; } };
+  liveReady.then((on) => on && wish.pull());
+  window.VV = { P, CATS, IMG, $, $$, inr, byId, catBy, off, photo, avail, bag, wish, user, orders, card, toast, reveal, open, closeAll, openBag, whenVV3D, I, FREE_SHIP, api, liveReady, get lenis() { return lenis; } };
 })();

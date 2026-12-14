@@ -1,0 +1,12 @@
+{
+  "name": "Vastra Villa Back Office",
+  "short_name": "VV Admin",
+  "start_url": "/admin/",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#F8F3EA",
+  "theme_color": "#2C0F19",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

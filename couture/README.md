@@ -1,0 +1,81 @@
+# Vastra Villa: the digital couture house
+
+Next.js storefront (`couture/`) in front of the Express and PostgreSQL API (`server/`) and the back office (`admin/`).
+The earlier static storefront at the repository root is separate and unchanged in role.
+
+| Address | What it is |
+|---|---|
+| http://localhost:3000 | This storefront |
+| http://localhost:3000/admin | Back office, served through the storefront |
+| http://localhost:4000 | API, plus the earlier storefront |
+
+## Run locally (Windows)
+PostgreSQL and `server/.env` must already be set up (see the root README). Use `npm.cmd` if PowerShell blocks `npm`.
+
+Window 1, the API. `migrate` only adds tables, columns and starter website content. It does not reset your data.
+```powershell
+cd "C:\Vastra Villa\server"
+npm.cmd install
+npm.cmd run migrate
+npm.cmd start
+```
+Window 2, the storefront:
+```powershell
+cd "C:\Vastra Villa\couture"
+npm.cmd install
+npm.cmd run dev
+```
+For the speed customers will see, use `npm.cmd run build` and then `npm.cmd start`.
+
+## Settings
+`couture/.env.local` (copy from `.env.example`; the defaults work locally)
+
+| Name | Purpose |
+|---|---|
+| `API_URL` | Address of the API. Read at build time and at run time |
+| `NEXT_PUBLIC_SITE_URL` | Public address, used for canonical links, the sitemap and sharing |
+| `SHOW_DEMO_NOTICE` | Set to `0` to remove the "demonstration" line in the footer once real products and photographs are in |
+
+`server/.env` (see `server/.env.example`)
+
+| Name | Purpose |
+|---|---|
+| `DATABASE_URL`, `JWT_SECRET` | Required. Use a long random secret |
+| `NODE_ENV` | `production` on a live server: turns off simulated payments and on-screen sign-in codes |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Online payment and refunds |
+| `RAZORPAY_WEBHOOK_SECRET` | Webhook `https://YOUR-API/api/pay/razorpay/webhook`, event `payment.captured` |
+| `UNPAID_ORDER_HOURS` | How long an unpaid order holds stock (default 2) |
+| `TRUST_PROXY` | Number of proxies in front of the API. Needed so rate limits apply per visitor |
+
+## Database
+`server/db/schema.sql` is the whole schema and is safe to run again; `npm run migrate` applies it. `npm run setup` also loads 24 demonstration sarees, so do not use it on a database that already has your data.
+
+## Put it online
+1. **Database:** a managed PostgreSQL 14+. Take daily backups.
+2. **API (`server/`, with `admin/` beside it):** a host that runs Node 20+ continuously and has a **persistent disk**. Uploaded photographs and 3D models are stored on that disk, so back it up too. Run `npm run migrate`, then `npm start`.
+3. **Storefront:** a new Vercel project with root directory `couture`. Set `API_URL` and `NEXT_PUBLIC_SITE_URL`. The API must be running when it builds. This does not affect the existing static project.
+4. Browser calls go through the storefront's own domain, so the sign-in cookie stays first-party.
+5. Set `TRUST_PROXY`, sign in to the back office and check that **Activity log** shows your real address, not the proxy's.
+
+## Before opening to customers
+- Connect an SMS provider. The queue exists (`notify` in `server/src/services.js`) but **no provider's sending code is written**, so customers cannot receive sign-in codes on a live site yet. Guest checkout works without it.
+- Add Razorpay keys and make one real test-mode payment and refund.
+- Fill in store details and GSTIN (**Settings**), the returns policy and social links (**Website content**). Blank items are hidden from shoppers.
+- Have the privacy and terms pages reviewed by a professional.
+- Confirm the weaving and brand-story wording is true of your business.
+- Replace the demonstration products, prices and photographs (`assets/README.md`).
+
+## Tests
+Both create orders and change stock. Use a throwaway database only.
+```powershell
+node test/e2e.js http://localhost:4100
+node test/shop.js
+```
+`test/e2e.js` runs against a server you started. `test/shop.js` starts its own, and refuses to run unless the name in `DATABASE_URL` contains `test`.
+
+## How it is put together
+- `app/` pages. Product and listing data is never cached, so price and stock are always current.
+- `components/three/` the silk: `silk-shader.ts` (cloth, two-tone dye, zari), `zari.ts` (motifs drawn in code), `HeroSilk`, `SilkInstallation`, `ModelViewer` (GLB).
+- `lib/hooks.ts` chooses full 3D, a still frame (reduced motion) or photographs only (weak device or no WebGL).
+- A saree shows a 3D view only when a model of that saree is uploaded: **Products > a saree > 3D model**.
+- Motion uses CSS and GSAP. Framer Motion was left out because nothing needed it.

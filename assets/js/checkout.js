@@ -1,7 +1,9 @@
-/* Vastra Villa — checkout (front-end demo: the order is saved in this browser only.
-   Payments (Razorpay/Cashfree), GST invoices and stock deduction are connected in the backend phase.) */
+/* Vastra Villa — checkout. On the live server the bag is priced by /api/quote (coupons, zones, COD),
+   the order is created by /api/checkout (stock, GST invoice, ledger) and paid through Razorpay
+   (or simulated in test mode when no keys are set). On a static host it falls back to a browser-only demo. */
 document.addEventListener("DOMContentLoaded", () => {
-  const { $, $$, inr, bag, user, orders, photo, I, FREE_SHIP, toast } = VV;
+  const { $, $$, inr, bag, user, orders, photo, I, FREE_SHIP, toast, api } = VV;
+  let quote = null; // server pricing when live
   const root = $("#coRoot");
   const COUPONS = { VILLA10: { pct: 10, cap: 2000, txt: "10% off, up to ₹2,000" }, WELCOME500: { flat: 500, min: 5000, txt: "₹500 off orders above ₹5,000" } };
   let coupon = null;
@@ -11,6 +13,7 @@ document.addEventListener("DOMContentLoaded", () => {
     `<div class="fld ${cls}"><input id="${id}" name="${id}" placeholder=" " ${attrs}><label for="${id}">${label}</label><div class="err">${err}</div></div>`;
 
   const totals = () => {
+    if (api.on && quote) return { sub: quote.sub, disc: quote.disc, ship: quote.ship, cod: quote.cod, total: quote.total };
     const sub = bag.total();
     let disc = 0;
     if (coupon) { const c = COUPONS[coupon]; disc = c.pct ? Math.min(c.cap, Math.round((sub * c.pct) / 100)) : sub >= c.min ? c.flat : 0; }
@@ -24,7 +27,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#sum").innerHTML = `<h3>Your order</h3>
       ${bag.lines().map(({ p, qty }) => `<div class="line-item"><span class="im"><img src="${photo(p, 200)}" alt=""></span><div><h4>${p.name}</h4><span class="meta">Qty ${qty} · ${p.category}</span></div><div class="pr"><b>${inr(p.price * qty)}</b></div></div>`).join("")}
       <form class="coupon" id="cpn"><input id="cpnIn" placeholder="Coupon code (try VILLA10)" value="${coupon || ""}" aria-label="Coupon code"><button>${coupon ? "Remove" : "Apply"}</button></form>
-      <p class="small" style="margin:0 0 12px;color:var(--forest)">${coupon ? `${coupon} applied — ${COUPONS[coupon].txt}` : ""}</p>
+      <p class="small" style="margin:0 0 12px;color:var(--forest)">${coupon ? `${coupon} applied — ${quote && quote.coupon ? quote.coupon.text || "" : (COUPONS[coupon] || {}).txt || ""}` : ""}</p>
       <div class="srow"><span>Subtotal</span><span>${inr(t.sub)}</span></div>
       ${t.disc ? `<div class="srow"><span>Coupon discount</span><span style="color:var(--forest)">− ${inr(t.disc)}</span></div>` : ""}
       <div class="srow"><span>Shipping</span><span>${t.ship ? inr(t.ship) : "Free"}</span></div>
@@ -35,8 +38,9 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#placeBtn").textContent = `${st.pay === "cod" ? "Place order" : "Pay"} · ${inr(t.total)}`;
     $("#cpn").onsubmit = (e) => {
       e.preventDefault();
-      if (coupon) { coupon = null; return summary(); }
+      if (coupon) { coupon = null; return refresh(); }
       const v = $("#cpnIn").value.trim().toUpperCase();
+      if (api.on) { if (v) { coupon = v; refresh(); } return; }
       if (!COUPONS[v]) return toast("That coupon code isn't valid.");
       if (COUPONS[v].min && bag.total() < COUPONS[v].min) return toast(`This coupon needs a bag total above ${inr(COUPONS[v].min)}.`);
       coupon = v; summary();
@@ -76,19 +80,50 @@ document.addEventListener("DOMContentLoaded", () => {
           <label class="opt"><input type="radio" name="pay" value="card"><span><b>Credit / debit card</b><small>Visa, Mastercard, RuPay · EMI on select cards</small></span></label>
           <label class="opt"><input type="radio" name="pay" value="nb"><span><b>Net banking</b><small>All major Indian banks</small></span></label>
           <label class="opt"><input type="radio" name="pay" value="cod"><span><b>Cash on delivery</b><small>Available on orders up to ₹50,000</small></span><span class="r">+ ${inr(49)}</span></label>
-        </div><p class="small muted" style="margin-top:14px">Demo checkout — no payment is taken. You will be taken to the secure payment gateway once it is connected.</p></div>
+        </div><p class="small muted" id="payNote" style="margin-top:14px">Demo checkout — no payment is taken. You will be taken to the secure payment gateway once it is connected.</p></div>
         <button class="btn btn-wine btn-block" id="placeBtn" type="submit"></button>
       </form>
       <aside class="summary" id="sum"></aside></div>`;
     $("#stdPrice").textContent = bag.total() >= FREE_SHIP ? "Free" : inr(149);
+    if (api.on) $("#payNote").textContent = "You'll pay securely on the next step. Your GST invoice is created with the order.";
+    $("#pin").addEventListener("change", () => api.on && refresh());
     $("#gstChk").onchange = (e) => ($("#gstRow").style.display = e.target.checked ? "" : "none");
-    $$("input[name=ship], input[name=pay]").forEach((r) => (r.onchange = () => { st[r.name] = r.value; summary(); }));
+    $$("input[name=ship], input[name=pay]").forEach((r) => (r.onchange = () => { st[r.name] = r.value; refresh(); }));
     $("#coForm").onsubmit = place;
     ["input", "change"].forEach((ev) => $("#coForm").addEventListener(ev, (e) => e.target.closest(".fld") && e.target.closest(".fld").classList.remove("bad")));
-    summary();
+    refresh();
   }
 
-  function place(e) {
+  /** live: ask the server for prices, coupon, shipping zone and COD fee */
+  async function refresh() {
+    if (!api.on) return summary();
+    try {
+      quote = await api.post("/quote", { items: bag.lines().map(({ p, qty }) => ({ sku: p.code, qty })), coupon, pincode: $("#pin") ? $("#pin").value.trim() : "", ship: st.ship, pay: st.pay });
+      if (coupon && quote.coupon_error) { toast(quote.coupon_error); coupon = null; return refresh(); }
+    } catch (err) { toast(err.message); }
+    if ($("#sum")) summary();
+  }
+
+  const loadScript = (src) => new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error("Couldn't load the payment window — check your connection.")); document.head.appendChild(sc); });
+  /** take payment for an order the server has created; resolves with a note for the confirmation page */
+  async function payOnline(o, addr) {
+    const cfg = await api.get("/pay/config");
+    if (cfg.razorpay_key) {
+      if (!window.Razorpay) await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+      const rz = await api.post("/pay/razorpay/order", { no: o.no, phone: addr.phone });
+      return new Promise((ok) => {
+        const w = new window.Razorpay({ key: rz.key, amount: rz.amount, currency: rz.currency, name: rz.name, description: "Order " + o.no, order_id: rz.razorpay_order_id,
+          prefill: { name: addr.name, contact: addr.phone, email: addr.email }, theme: { color: "#481B2B" },
+          handler: async (resp) => { try { await api.post("/pay/razorpay/verify", { ...resp, no: o.no }); ok("Payment received."); } catch (err) { ok("We couldn't confirm the payment yet — if money was taken it will be matched to your order."); } },
+          modal: { ondismiss: () => ok("Payment is pending — your order is saved and our team will contact you to complete the payment.") } });
+        w.open();
+      });
+    }
+    if (cfg.dev_mode) { await api.post("/pay/dev-confirm", { no: o.no, phone: addr.phone, mode: st.pay }); return "Test mode: no payment gateway is connected, so the payment was simulated and no money was taken."; }
+    return "Payment is pending — our team will contact you to complete it.";
+  }
+
+  async function place(e) {
     e.preventDefault();
     const v = (id) => ($("#" + id) ? $("#" + id).value.trim() : "");
     const rules = {
@@ -101,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (first) { VV.lenis ? VV.lenis.scrollTo(first, { offset: -140 }) : first.scrollIntoView({ block: "center" }); return; }
     const t = totals();
     if (st.pay === "cod" && t.total > 50000) return toast("Cash on Delivery is available up to ₹50,000. Please choose another payment method.");
+    if (api.on) return placeLive(addrOf(v), t);
     const d = new Date(), no = `VV-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 9000)}`;
     const addr = { name: v("name"), phone: v("phone"), email: v("email"), line1: v("line1"), line2: [v("line2"), v("landmark")].filter(Boolean).join(", "), city: v("city"), state: v("state"), pin: v("pin"), gstin: v("gstin").toUpperCase() };
     orders.add({ no, date: d.toISOString(), items: bag.lines().map(({ p, qty }) => ({ id: p.id, qty, price: p.price, name: p.name, code: p.code })), ...t, coupon, pay: st.pay, shipMethod: st.ship, addr });
@@ -114,7 +150,31 @@ document.addEventListener("DOMContentLoaded", () => {
     window.scrollTo(0, 0);
   }
 
-  render();
+  const addrOf = (v) => ({ name: v("name"), phone: v("phone"), email: v("email"), line1: v("line1"), line2: [v("line2"), v("landmark")].filter(Boolean).join(", "), city: v("city"), state: v("state"), pin: v("pin"), gstin: v("gstin").toUpperCase() });
+  const payTxtOf = () => ({ upi: "UPI", card: "card", nb: "net banking", cod: "cash on delivery" }[st.pay]);
+  function confirmed(no, total, addr, note = "") {
+    root.innerHTML = `<div class="ok"><div class="seal"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+      <span class="eyebrow c">Order confirmed</span><h1>Thank you, <em>${addr.name.split(" ")[0].replace(/</g, "")}</em></h1>
+      <p>Your order <b>${no}</b> for ${inr(total)} (${payTxtOf()}) has been placed. We will send updates to +91 ${addr.phone}${addr.email ? " and your GST invoice to " + addr.email.replace(/</g, "") : ""}.</p>
+      ${note ? `<p class="small muted">${note.replace(/</g, "")}</p>` : ""}
+      <div class="btns"><a class="btn btn-wine" href="track.html?no=${encodeURIComponent(no)}&ph=${addr.phone}">Track your order</a><a class="btn btn-line" href="shop.html">Continue shopping</a></div></div>`;
+    window.scrollTo(0, 0);
+  }
+  async function placeLive(addr) {
+    const btn = $("#placeBtn"); btn.disabled = true; btn.textContent = "Placing your order…";
+    try {
+      const o = await api.post("/checkout", { items: bag.lines().map(({ p, qty }) => ({ sku: p.code, qty })), coupon, ship: st.ship, pay: st.pay, email: addr.email || undefined, gstin: addr.gstin || undefined,
+        address: { name: addr.name, phone: addr.phone, line1: addr.line1, line2: addr.line2, city: addr.city, state: addr.state, pincode: addr.pin }, save_address: true });
+      if (o.token) api.setToken(o.token);
+      if (!user.get()) user.set({ name: addr.name, phone: addr.phone, email: addr.email, since: new Date().toISOString() });
+      bag.clear();
+      let note = "";
+      if (st.pay !== "cod" && o.due > 0) { btn.textContent = "Opening secure payment…"; note = await payOnline(o, addr).catch((err) => err.message); }
+      confirmed(o.no, o.total, addr, note);
+    } catch (err) { toast(err.message); btn.disabled = false; refresh(); }
+  }
+
+  VV.liveReady.then(render);
   // keep the summary in step if the bag is edited from the drawer during checkout
-  document.addEventListener("vv:change", (e) => { if (e.detail !== "bag" || !$("#coForm")) return; bag.lines().length ? summary() : render(); });
+  document.addEventListener("vv:change", (e) => { if (e.detail !== "bag" || !$("#coForm")) return; bag.lines().length ? refresh() : render(); });
 });

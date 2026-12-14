@@ -1,9 +1,8 @@
 // Products, categories, media, inventory, stock transfers, barcodes.
 const express = require("express");
-const path = require("path");
-const fs = require("fs");
 const crypto = require("crypto");
 const multer = require("multer");
+const files = require("../storage");
 const { q, one, all, tx } = require("../db");
 const { h, pick, insert, update, crud } = require("../http");
 const { staff, log, assertLocation } = require("../auth");
@@ -112,15 +111,10 @@ r.put("/products/:id(\\d+)", staff("products.write"), h(async (req, res) => {
 }));
 
 /* ---------- media upload (images, video, 360° frames) ---------- */
-const UPLOADS = path.join(__dirname, "..", "..", "uploads");
-fs.mkdirSync(UPLOADS, { recursive: true });
 const TYPES = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm" };
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOADS,
-    filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${TYPES[file.mimetype]}`)
-  }),
-  limits: { fileSize: 40 * 1024 * 1024, files: 36 },
+  storage: files.storageFor(TYPES),
+  limits: { fileSize: Math.min(files.LIMIT, 40 * 1024 * 1024), files: 36 },
   fileFilter: (req, file, cb) => cb(TYPES[file.mimetype] ? null : bad("Only JPG, PNG, WebP, MP4 or WebM files"), Boolean(TYPES[file.mimetype]))
 });
 r.post("/products/:id(\\d+)/media", staff("products.write"), upload.array("files", 36), h(async (req, res) => {
@@ -130,7 +124,7 @@ r.post("/products/:id(\\d+)/media", staff("products.write"), upload.array("files
   for (const [i, f] of (req.files || []).entries()) {
     const k = kind || (f.mimetype.startsWith("video") ? "video" : "image");
     out.push(await one("INSERT INTO product_media(product_id, url, kind, label, sort) VALUES ($1,$2,$3,$4,$5) RETURNING *",
-      [req.params.id, `/uploads/${f.filename}`, k, req.body.label || null, base + i + 1]));
+      [req.params.id, await files.keep(f, TYPES), k, req.body.label || null, base + i + 1]));
   }
   if (req.body.url) out.push(await one("INSERT INTO product_media(product_id, url, kind, label, sort) VALUES ($1,$2,$3,$4,$5) RETURNING *",
     [req.params.id, req.body.url, kind || "image", req.body.label || null, base + 1]));
@@ -138,28 +132,27 @@ r.post("/products/:id(\\d+)/media", staff("products.write"), upload.array("files
   res.status(201).json(out);
 }));
 /* ---------- 3D model of this exact saree (binary glTF) ---------- */
-const modelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+const modelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: Math.min(files.LIMIT, 25 * 1024 * 1024), files: 1 } });
 r.post("/products/:id(\\d+)/model", staff("products.write"), modelUpload.single("file"), h(async (req, res) => {
   if (!req.file || req.file.buffer.toString("latin1", 0, 4) !== "glTF") throw bad("Upload a binary glTF file (.glb), up to 25 MB");
   const old = await one("SELECT model_url FROM products WHERE id = $1", [req.params.id]);
   if (!old) throw new HttpError(404, "Product not found");
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.glb`;
-  await fs.promises.writeFile(path.join(UPLOADS, name), req.file.buffer);
-  const x = await one("UPDATE products SET model_url = $2, updated_at = now() WHERE id = $1 RETURNING id, model_url", [req.params.id, `/uploads/${name}`]);
-  if (old.model_url && old.model_url.startsWith("/uploads/")) fs.rm(path.join(UPLOADS, path.basename(old.model_url)), () => {});
+  const url = await files.save(req.file.buffer, ".glb", "model/gltf-binary");
+  const x = await one("UPDATE products SET model_url = $2, updated_at = now() WHERE id = $1 RETURNING id, model_url", [req.params.id, url]);
+  await files.remove(old.model_url);
   await log(req, "upload_model", "product", req.params.id);
   res.status(201).json(x);
 }));
 r.delete("/products/:id(\\d+)/model", staff("products.write"), h(async (req, res) => {
   const old = await one("SELECT model_url FROM products WHERE id = $1", [req.params.id]);
   await q("UPDATE products SET model_url = NULL WHERE id = $1", [req.params.id]);
-  if (old && old.model_url && old.model_url.startsWith("/uploads/")) fs.rm(path.join(UPLOADS, path.basename(old.model_url)), () => {});
+  if (old) await files.remove(old.model_url);
   await log(req, "remove_model", "product", req.params.id);
   res.json({ ok: true });
 }));
 r.delete("/products/:id(\\d+)/media/:mid(\\d+)", staff("products.write"), h(async (req, res) => {
   const m = await one("DELETE FROM product_media WHERE id = $1 AND product_id = $2 RETURNING url", [req.params.mid, req.params.id]);
-  if (m && m.url.startsWith("/uploads/")) fs.rm(path.join(UPLOADS, path.basename(m.url)), () => {});
+  if (m) await files.remove(m.url);
   res.json({ ok: true });
 }));
 

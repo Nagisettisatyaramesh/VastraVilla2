@@ -10,12 +10,15 @@
     "dev": "node --watch src/index.js",
     "migrate": "node db/migrate.js",
     "seed": "node db/seed.js",
+    "vercel:prepare": "node scripts/vercel-prepare.js",
     "setup": "node db/migrate.js && node db/seed.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@vercel/blob": "^2.4.0",
+    "@vercel/functions": "^4.0.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "express": "^4.22.3",

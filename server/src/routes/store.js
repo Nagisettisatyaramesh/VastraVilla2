@@ -75,6 +75,7 @@ r.post("/auth/otp", h(async (req, res) => {
   if (!isPhone(phone)) throw bad("Enter a valid 10-digit mobile number");
   rateLimit(`otp:${clientIp(req)}`, 10, 15 * 60000);
   rateLimit(`otp:${phone}`, 4, 15 * 60000);
+  if (!DEV && !process.env.SMS_API_KEY) throw new HttpError(503, "Sign-in codes aren't available yet. You can order as a guest, and follow your order with its number and your mobile number.");
   const code = String(crypto.randomInt(100000, 1000000));
   await q(`INSERT INTO otp_codes(phone, code_hash, expires_at, attempts) VALUES ($1,$2, now() + interval '10 minutes', 0)
     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = now() + interval '10 minutes', attempts = 0`, [phone, await bcrypt.hash(code, 8)]);

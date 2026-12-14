@@ -9,3 +9,4 @@ server/.env.*
 !server/.env.example
 server/uploads/
 server/db/create-local-db.sql
+server/public/

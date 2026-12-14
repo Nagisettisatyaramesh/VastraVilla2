@@ -51,11 +51,26 @@ For the speed customers will see, use `npm.cmd run build` and then `npm.cmd star
 `server/db/schema.sql` is the whole schema and is safe to run again; `npm run migrate` applies it. `npm run setup` also loads 24 demonstration sarees, so do not use it on a database that already has your data.
 
 ## Put it online
-1. **Database:** a managed PostgreSQL 14+. Take daily backups.
-2. **API (`server/`, with `admin/` beside it):** a host that runs Node 20+ continuously and has a **persistent disk**. Uploaded photographs and 3D models are stored on that disk, so back it up too. Run `npm run migrate`, then `npm start`.
-3. **Storefront:** a new Vercel project with root directory `couture`. Set `API_URL` and `NEXT_PUBLIC_SITE_URL`. The API must be running when it builds. This does not affect the existing static project.
-4. Browser calls go through the storefront's own domain, so the sign-in cookie stays first-party.
-5. Set `TRUST_PROXY`, sign in to the back office and check that **Activity log** shows your real address, not the proxy's.
+Deployed on Vercel (team `ramesh22`) as two projects, separate from the older static `vastra-villa` project:
+
+| Project | Folder | Address |
+|---|---|---|
+| `vastra-villa-couture` | `couture/` | https://vastra-villa-couture.vercel.app (back office at `/admin`) |
+| `vastra-villa-api` | `server/`, with a copy of `admin/` | https://vastra-villa-api.vercel.app |
+
+The database is Prisma Postgres (`vastra-villa-db`, Singapore) and uploads go to Vercel Blob (`vastra-villa-uploads`). Deployments are made by hand, API first:
+```powershell
+cd "C:\Vastra Villa\server"
+npm.cmd run vercel:prepare
+vercel deploy --prod
+cd "C:\Vastra Villa\couture"
+vercel deploy --prod
+```
+- Run `npm run migrate` with `DATABASE_URL` set to the live database whenever `schema.sql` changes.
+- Vercel refuses uploads over 4.5 MB, so the live limit is 4 MB a file (3D models included). Upload large sets of photographs in small batches.
+- Sign-in rate limits are kept in memory, so they are approximate when Vercel runs several copies of the API.
+- On Vercel `TRUST_PROXY` is not needed; visitor addresses were checked and cannot be forged.
+- To host the API elsewhere, use any always-on Node 20+ host with a persistent disk, run `npm run migrate` and `npm start`, then change `API_URL` and redeploy the storefront.
 
 ## Before opening to customers
 - Connect an SMS provider. The queue exists (`notify` in `server/src/services.js`) but **no provider's sending code is written**, so customers cannot receive sign-in codes on a live site yet. Guest checkout works without it.

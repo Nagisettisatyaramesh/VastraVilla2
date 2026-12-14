@@ -1,8 +1,7 @@
 // Admin: website content, collections, lookbook, reviews, image uploads and refunds.
 const express = require("express");
-const path = require("path");
-const crypto = require("crypto");
 const multer = require("multer");
+const files = require("../storage");
 const { q, one, all, tx } = require("../db");
 const { h, crud } = require("../http");
 const { staff, log } = require("../auth");
@@ -64,13 +63,13 @@ r.put("/site/content/:key", staff("site.write"), h(async (req, res) => {
 
 const TYPES = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
 const upload = multer({
-  storage: multer.diskStorage({ destination: path.join(__dirname, "..", "..", "uploads"), filename: (req, f, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${TYPES[f.mimetype]}`) }),
-  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  storage: files.storageFor(TYPES),
+  limits: { fileSize: Math.min(files.LIMIT, 15 * 1024 * 1024), files: 1 },
   fileFilter: (req, f, cb) => cb(TYPES[f.mimetype] ? null : bad("Only JPG, PNG or WebP images"), Boolean(TYPES[f.mimetype]))
 });
 r.post("/site/upload", staff("site.write"), upload.single("file"), h(async (req, res) => {
   if (!req.file) throw bad("Choose an image");
-  res.status(201).json({ url: `/uploads/${req.file.filename}` });
+  res.status(201).json({ url: await files.keep(req.file, TYPES) });
 }));
 
 r.get("/site/reviews", staff("site.write"), h(async (req, res) => res.json(await all(`SELECT r.*, p.name AS product, c.name AS customer, o.no AS order_no

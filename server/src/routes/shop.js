@@ -248,4 +248,5 @@ async function releaseUnpaid() {
 }
 setInterval(() => releaseUnpaid().catch((e) => console.error("Unpaid-order check:", e.message)), 5 * 60000).unref();
 
+r.releaseUnpaid = releaseUnpaid;
 module.exports = r;

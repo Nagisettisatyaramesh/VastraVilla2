@@ -46,6 +46,7 @@
     if (raw) return res;
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && !path.startsWith("/admin/auth/login")) { logout(true); throw new Error(data.error || "Please sign in again"); }
+    if (res.status === 413) throw new Error("File is too large for this server (max 4 MB)");
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   }
